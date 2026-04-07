@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Connect Four — AI Challenge</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:#0d0d0f; --surface:#16161a; --surface2:#1e1e24; --border:#2a2a35;
+  --player:#ff4d6d; --player-dk:#c9213d;
+  --ai:#ffd166;    --ai-dk:#c49c00;
+  --accent:#06d6a0;
+  --text:#f0eff4;  --muted:#7c7c8e;
+  --cell-bg:#0a0a0c; --board-bg:#111128; --board-br:#252550;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:'Syne',sans-serif;overflow-x:hidden}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh}
+.screen{display:none;flex-direction:column;align-items:center;position:relative;z-index:1;width:100%}
+.screen.active{display:flex}
+
+/* ── MENU ── */
+#menu{min-height:100vh;justify-content:center;padding:2rem;gap:0}
+.eyebrow{font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.2em;color:var(--accent);text-transform:uppercase;margin-bottom:1rem}
+.menu-title{font-size:clamp(3rem,8vw,5.5rem);font-weight:800;line-height:.95;text-align:center;letter-spacing:-.03em;margin-bottom:.4rem}
+.menu-title span{color:var(--player);animation:colorCycle 3s ease-in-out infinite}
+@keyframes colorCycle{0%,100%{color:var(--player)}50%{color:var(--ai)}}
+.menu-sub{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--muted);margin-bottom:2.5rem}
+.menu-card{background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:2rem;width:100%;max-width:380px;display:flex;flex-direction:column;gap:1.2rem}
+.field-label{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.15em;color:var(--muted);text-transform:uppercase;margin-bottom:7px}
+.diff-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.diff-btn{padding:10px 4px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--muted);font-family:'JetBrains Mono',monospace;font-size:11px;cursor:pointer;transition:all .2s;text-align:center;line-height:1.6}
+.diff-btn:hover{border-color:var(--accent);color:var(--text)}
+.diff-btn.sel{background:var(--accent);border-color:var(--accent);color:#000;font-weight:600}
+.diff-btn .sub{font-size:9px;opacity:.7}
+.toggle-row{display:flex;align-items:center;justify-content:space-between;padding:4px 0}
+.toggle-label{font-size:13px}
+.tog{width:44px;height:24px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;cursor:pointer;position:relative;transition:background .2s;flex-shrink:0}
+.tog.on{background:var(--accent);border-color:var(--accent)}
+.tog::after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .2s}
+.tog.on::after{transform:translateX(20px)}
+.play-btn{width:100%;padding:15px;background:var(--player);border:none;border-radius:12px;color:#fff;font-family:'Syne',sans-serif;font-size:15px;font-weight:700;cursor:pointer;transition:background .15s,transform .1s;margin-top:.3rem}
+.play-btn:hover{background:#ff2a50;transform:translateY(-1px)}
+
+/* ── GAME ── */
+#game{padding:1rem 1rem 1.5rem;gap:0;align-items:center}
+.game-header{width:100%;max-width:580px;display:flex;align-items:center;justify-content:space-between;padding:.6rem 0;margin-bottom:.5rem}
+.hdr-btn{background:none;border:1px solid var(--border);border-radius:8px;color:var(--muted);font-family:'JetBrains Mono',monospace;font-size:10px;padding:6px 12px;cursor:pointer;transition:all .15s}
+.hdr-btn:hover{border-color:var(--text);color:var(--text)}
+.score-bar{display:flex;align-items:center;gap:.8rem}
+.score-pill{display:flex;align-items:center;gap:7px;background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:5px 13px 5px 8px;font-family:'JetBrains Mono',monospace;font-size:12px}
+.dot{width:9px;height:9px;border-radius:50%}
+.dot.p{background:var(--player)}.dot.a{background:var(--ai)}
+.score-num{font-weight:600;min-width:16px;text-align:center}
+
+/* status */
+.status-bar{width:100%;max-width:580px;display:flex;align-items:center;justify-content:space-between;margin-bottom:.5rem}
+.status-msg{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px;height:20px}
+.dots span{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--ai);animation:bounce 1.2s ease-in-out infinite;margin:0 2px}
+.dots span:nth-child(2){animation-delay:.2s}.dots span:nth-child(3){animation-delay:.4s}
+@keyframes bounce{0%,60%,100%{transform:translateY(0);opacity:.35}30%{transform:translateY(-6px);opacity:1}}
+.stats-mini{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--muted);text-align:right;line-height:1.7}
+
+/* ── BOARD WRAPPER — this is what you click ── */
+.board-wrap{
+  background:var(--board-bg);
+  border:2px solid var(--board-br);
+  border-radius:18px;
+  padding:10px;
+  position:relative;
+  /* cursor shows you can click anywhere on the board */
+  cursor:pointer;
+}
+
+/* Column highlight on hover — entire column lights up */
+.col-strip{
+  position:absolute;
+  top:10px;
+  bottom:10px;
+  border-radius:10px;
+  background:var(--player);
+  opacity:0;
+  transition:opacity .12s;
+  pointer-events:none; /* transparent to clicks */
+  z-index:1;
+}
+.board-wrap:not(.locked) .col-strip.hovered{opacity:.07}
+.board-wrap.locked{cursor:not-allowed}
+
+/* drop arrow at top of hovered column */
+.drop-arrow{
+  position:absolute;
+  top:2px;
+  width:0;height:0;
+  border-left:8px solid transparent;
+  border-right:8px solid transparent;
+  border-bottom:11px solid var(--player);
+  opacity:0;
+  transition:opacity .12s;
+  pointer-events:none;
+  z-index:2;
+  transform:translateX(-50%);
+}
+.board-wrap:not(.locked) .drop-arrow.hovered{opacity:.9}
+
+/* ── GRID ── */
+#board{
+  display:grid;
+  grid-template-columns:repeat(7,70px);
+  gap:6px;
+  position:relative;
+  z-index:3; /* above strips */
+}
+
+.cell{
+  width:70px;height:70px;
+  border-radius:50%;
+  background:var(--cell-bg);
+  position:relative;
+  /* NO pointer-events block — let events bubble to board-wrap */
+}
+
+/* ── PIECES ── */
+.piece{
+  position:absolute;
+  inset:4px;
+  border-radius:50%;
+  transform:translateY(-600%);
+  pointer-events:none;
+}
+.piece.drop{animation:dropBounce var(--dur,.42s) cubic-bezier(.33,1,.68,1) forwards}
+@keyframes dropBounce{
+  0%  {transform:translateY(var(--from,-600%))}
+  72% {transform:translateY(4%)}
+  86% {transform:translateY(-3%)}
+  94% {transform:translateY(2%)}
+  100%{transform:translateY(0)}
+}
+.piece.pp{background:var(--player);box-shadow:inset 0 0 0 3px var(--player-dk)}
+.piece.ap{background:var(--ai);   box-shadow:inset 0 0 0 3px var(--ai-dk)}
+.piece.winner{animation:winPulse .55s ease-in-out infinite !important}
+@keyframes winPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.16);filter:brightness(1.3)}}
+
+/* ── RESULT OVERLAY ── */
+.result-ov{display:none;position:absolute;inset:-2px;border-radius:18px;background:rgba(10,10,12,.92);flex-direction:column;align-items:center;justify-content:center;gap:1rem;z-index:20}
+.result-ov.show{display:flex;animation:fadeIn .3s ease}
+@keyframes fadeIn{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:scale(1)}}
+.res-emoji{font-size:48px;line-height:1}
+.res-title{font-size:26px;font-weight:800;letter-spacing:-.02em;text-align:center}
+.res-sub{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted)}
+.res-btns{display:flex;gap:10px;margin-top:.3rem}
+.res-btn{padding:10px 22px;border-radius:10px;font-family:'Syne',sans-serif;font-size:13px;font-weight:700;cursor:pointer;border:none;transition:all .15s}
+.res-btn.pri{background:var(--player);color:#fff}.res-btn.pri:hover{background:#ff2a50}
+.res-btn.sec{background:var(--surface2);border:1px solid var(--border);color:var(--text)}.res-btn.sec:hover{border-color:var(--text)}
+
+/* ── STATS ── */
+.stats-panel{width:100%;max-width:580px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:.75rem}
+.stat-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;text-align:center}
+.stat-val{font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:600;color:var(--accent)}
+.stat-lbl{font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;margin-top:2px}
+
+@media(max-width:560px){
+  #board{grid-template-columns:repeat(7,44px)!important;gap:4px!important}
+  .cell{width:44px!important;height:44px!important}
+  .stats-panel{grid-template-columns:repeat(3,1fr)}
+}
+</style>
+</head>
+<body>
+
+<!-- ═══ MENU ═══ -->
+<div id="menu" class="screen active">
+  <p class="eyebrow">Strategy · Python + FastAPI</p>
+  <h1 class="menu-title">Connect<br><span>Four</span></h1>
+  <p class="menu-sub">You vs. Minimax AI + Alpha-Beta Pruning</p>
+  <div class="menu-card">
+    <div>
+      <div class="field-label">Difficulty</div>
+      <div class="diff-grid">
+        <button class="diff-btn" data-d="3" onclick="selDiff(this,3)">Easy<br><span class="sub">depth 3</span></button>
+        <button class="diff-btn sel" data-d="5" onclick="selDiff(this,5)">Medium<br><span class="sub">depth 5</span></button>
+        <button class="diff-btn" data-d="7" onclick="selDiff(this,7)">Hard<br><span class="sub">depth 7</span></button>
+      </div>
+    </div>
+    <div>
+      <div class="field-label">Options</div>
+      <div class="toggle-row"><span class="toggle-label">Sound effects</span><div class="tog on" id="sndTog" onclick="togOpt(this,'snd')"></div></div>
+      <div class="toggle-row"><span class="toggle-label">Show AI stats</span><div class="tog on" id="staTog" onclick="togOpt(this,'sta')"></div></div>
+    </div>
+    <button class="play-btn" onclick="startGame()">Play →</button>
+  </div>
+</div>
+
+<!-- ═══ GAME ═══ -->
+<div id="game" class="screen">
+  <div class="game-header">
+    <button class="hdr-btn" onclick="goMenu()">← Menu</button>
+    <div class="score-bar">
+      <div class="score-pill"><div class="dot p"></div><span style="font-size:10px;color:var(--muted)">You</span><span class="score-num" id="sP">0</span></div>
+      <span style="color:var(--muted);font-family:'JetBrains Mono',monospace;font-size:10px">vs</span>
+      <div class="score-pill"><div class="dot a"></div><span style="font-size:10px;color:var(--muted)">AI</span><span class="score-num" id="sA">0</span></div>
+    </div>
+    <button class="hdr-btn" onclick="resetGame()">Reset</button>
+  </div>
+
+  <div class="status-bar">
+    <div class="status-msg">
+      <span id="sTxt">Your turn</span>
+      <span class="dots" id="sDots" style="display:none"><span></span><span></span><span></span></span>
+    </div>
+    <div class="stats-mini" id="sMini" style="display:none">
+      <span id="mD">-</span> · <span id="mN">-</span> · <span id="mT">-</span>
+    </div>
+  </div>
+
+  <!-- THE BOARD — click anywhere on this element or its children -->
+  <div class="board-wrap" id="boardWrap">
+
+    <!-- One strip per column for hover highlight (behind cells) -->
+    <div id="colStrips"></div>
+
+    <!-- Drop arrow indicator -->
+    <div class="drop-arrow" id="dropArrow"></div>
+
+    <!-- The actual grid -->
+    <div id="board"></div>
+
+    <!-- Win/draw overlay -->
+    <div class="result-ov" id="resOv">
+      <div class="res-emoji" id="resE"></div>
+      <div class="res-title" id="resT"></div>
+      <div class="res-sub"   id="resS"></div>
+      <div class="res-btns">
+        <button class="res-btn pri" onclick="resetGame()">Play again</button>
+        <button class="res-btn sec" onclick="goMenu()">Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stats-panel" id="stPanel">
+    <div class="stat-card"><div class="stat-val" id="stD">—</div><div class="stat-lbl">Depth</div></div>
+    <div class="stat-card"><div class="stat-val" id="stN">—</div><div class="stat-lbl">Nodes</div></div>
+    <div class="stat-card"><div class="stat-val" id="stT">—</div><div class="stat-lbl">Time</div></div>
+  </div>
+</div>
+
+<script>
+// ─── CONSTANTS ────────────────────────────────────────────────────────────────
+const ROWS=6, COLS=7, PL=1, AI=2;
+const SERVER='http://localhost:8081';
+
+// ─── STATE ────────────────────────────────────────────────────────────────────
+let board=[], gameOver=false, aiTurn=false;
+let depth=5, sndOn=true, staOn=true;
+let scores={p:0,a:0};
+
+// ─── AUDIO ────────────────────────────────────────────────────────────────────
+let _ac=null;
+function getAC(){ return _ac||(_ac=new(window.AudioContext||window.webkitAudioContext)()); }
+function tone(f,d,t='triangle',v=.3){
+  if(!sndOn) return;
+  try{
+    const o=getAC().createOscillator(), g=getAC().createGain();
+    o.connect(g); g.connect(getAC().destination);
+    o.type=t; o.frequency.value=f;
+    g.gain.setValueAtTime(v, getAC().currentTime);
+    g.gain.exponentialRampToValueAtTime(.001, getAC().currentTime+d);
+    o.start(); o.stop(getAC().currentTime+d);
+  }catch(e){}
+}
+const S={
+  drop: ()=>tone(320,.07,'triangle',.4),
+  ai:   ()=>tone(210,.09,'sine',.28),
+  win:  ()=>[523,659,784,1047].forEach((f,i)=>setTimeout(()=>tone(f,.25,'sine',.45),i*110)),
+  lose: ()=>[300,250,180].forEach((f,i)=>setTimeout(()=>tone(f,.2,'sawtooth',.3),i*120)),
+  draw: ()=>tone(380,.4,'square',.2),
+  bad:  ()=>tone(150,.07,'square',.25)
+};
+
+// ─── SETTINGS ─────────────────────────────────────────────────────────────────
+function loadSettings(){
+  try{
+    const s=JSON.parse(localStorage.getItem('c4py')||'{}');
+    depth=s.depth||5; sndOn=s.snd!==false; staOn=s.sta!==false;
+    scores=s.scores||{p:0,a:0};
+    document.querySelectorAll('.diff-btn').forEach(b=>b.classList.toggle('sel',+b.dataset.d===depth));
+    document.getElementById('sndTog').classList.toggle('on',sndOn);
+    document.getElementById('staTog').classList.toggle('on',staOn);
+  }catch(e){}
+}
+function save(){ localStorage.setItem('c4py',JSON.stringify({depth,snd:sndOn,sta:staOn,scores})); }
+function selDiff(btn,d){ document.querySelectorAll('.diff-btn').forEach(b=>b.classList.remove('sel')); btn.classList.add('sel'); depth=d; save(); }
+function togOpt(el,k){
+  el.classList.toggle('on');
+  if(k==='snd') sndOn=el.classList.contains('on');
+  if(k==='sta'){ staOn=el.classList.contains('on'); document.getElementById('stPanel').style.display=staOn?'grid':'none'; }
+  save();
+}
+
+// ─── NAV ──────────────────────────────────────────────────────────────────────
+function sw(id){ document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active')); document.getElementById(id).classList.add('active'); }
+function startGame(){ sw('game'); resetGame(); }
+function goMenu(){ gameOver=true; sw('menu'); }
+
+// ─── BOARD SETUP ──────────────────────────────────────────────────────────────
+const CELL_SIZE = 76; // 70px cell + 6px gap
+const BOARD_PAD = 10; // board-wrap padding
+
+function initBoard(){
+  board=Array.from({length:ROWS},()=>Array(COLS).fill(0));
+  gameOver=false; aiTurn=false;
+
+  // Build grid cells
+  const grid=document.getElementById('board');
+  grid.innerHTML='';
+  for(let r=0;r<ROWS;r++){
+    for(let c=0;c<COLS;c++){
+      const el=document.createElement('div');
+      el.className='cell'; el.dataset.r=r; el.dataset.c=c;
+      grid.appendChild(el);
+    }
+  }
+
+  // Build column highlight strips
+  const stripsDiv=document.getElementById('colStrips');
+  stripsDiv.innerHTML='';
+  for(let c=0;c<COLS;c++){
+    const strip=document.createElement('div');
+    strip.className='col-strip';
+    strip.id='strip-'+c;
+    strip.style.left=(BOARD_PAD + c*CELL_SIZE)+'px';
+    strip.style.width='70px';
+    stripsDiv.appendChild(strip);
+  }
+
+  document.getElementById('resOv').classList.remove('show');
+  document.getElementById('stPanel').style.display=staOn?'grid':'none';
+  document.getElementById('boardWrap').classList.remove('locked');
+  setStatus('Your turn'); setDots(false); updateScores(); clearStats();
+
+  attachBoardEvents();
+}
+
+function resetGame(){ initBoard(); }
+
+// ─── BOARD CLICK & HOVER — attached once to the wrapper ───────────────────────
+let lastHoveredCol = -1;
+
+function attachBoardEvents(){
+  const wrap=document.getElementById('boardWrap');
+
+  // Remove old listeners by cloning
+  const fresh=wrap.cloneNode(true);
+  wrap.parentNode.replaceChild(fresh,wrap);
+  const bw=document.getElementById('boardWrap');
+
+  // Re-attach result buttons (they're inside boardWrap)
+  bw.querySelector('.res-btn.pri').onclick=resetGame;
+  bw.querySelector('.res-btn.sec').onclick=goMenu;
+
+  bw.addEventListener('mousemove', e=>{
+    if(gameOver||aiTurn) return;
+    const col=colFromEvent(e,bw);
+    if(col===lastHoveredCol) return;
+    lastHoveredCol=col;
+    highlightCol(col);
+  });
+
+  bw.addEventListener('mouseleave', ()=>{
+    lastHoveredCol=-1;
+    highlightCol(-1);
+  });
+
+  bw.addEventListener('click', e=>{
+    if(gameOver||aiTurn) return;
+    const col=colFromEvent(e,bw);
+    if(col<0||col>=COLS) return;
+    playerMove(col);
+  });
+}
+
+function colFromEvent(e, wrap){
+  const rect=wrap.getBoundingClientRect();
+  const x=e.clientX - rect.left - BOARD_PAD;
+  const col=Math.floor(x/CELL_SIZE);
+  return (col>=0&&col<COLS) ? col : -1;
+}
+
+function highlightCol(col){
+  // Strips
+  for(let c=0;c<COLS;c++){
+    const s=document.getElementById('strip-'+c);
+    if(s) s.classList.toggle('hovered', c===col);
+  }
+  // Arrow
+  const arrow=document.getElementById('dropArrow');
+  if(col<0||col>=COLS){
+    arrow.classList.remove('hovered');
+  } else {
+    const x = BOARD_PAD + col*CELL_SIZE + 35; // centre of column
+    arrow.style.left=x+'px';
+    arrow.classList.add('hovered');
+  }
+}
+
+// ─── PIECE RENDERING ─────────────────────────────────────────────────────────
+function getCell(r,c){
+  return document.querySelector(`#board .cell[data-r="${r}"][data-c="${c}"]`);
+}
+
+function placePiece(row,col,who){
+  const cell=getCell(row,col);
+  if(!cell) return 300;
+  const p=document.createElement('div');
+  const dur=0.28+row*0.038;
+  p.className='piece drop '+(who===PL?'pp':'ap');
+  p.style.setProperty('--dur',dur+'s');
+  p.style.setProperty('--from',-((ROWS-row)*115)+'%');
+  cell.appendChild(p);
+  return dur*1000;
+}
+
+function highlightWin(cells){
+  cells.forEach(([r,c])=>{
+    const p=getCell(r,c)?.querySelector('.piece');
+    if(p) p.classList.add('winner');
+  });
+}
+
+// ─── GAME LOGIC ───────────────────────────────────────────────────────────────
+function dropRow(col){ for(let r=ROWS-1;r>=0;r--) if(board[r][col]===0) return r; return -1; }
+function isFull(){ return board[0].every(c=>c!==0); }
+
+function checkWin(p){
+  // Horizontal
+  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS-3;c++)
+    if(board[r][c]===p&&board[r][c+1]===p&&board[r][c+2]===p&&board[r][c+3]===p)
+      return[[r,c],[r,c+1],[r,c+2],[r,c+3]];
+  // Vertical
+  for(let c=0;c<COLS;c++) for(let r=0;r<ROWS-3;r++)
+    if(board[r][c]===p&&board[r+1][c]===p&&board[r+2][c]===p&&board[r+3][c]===p)
+      return[[r,c],[r+1,c],[r+2,c],[r+3,c]];
+  // Diagonal \
+  for(let r=0;r<ROWS-3;r++) for(let c=0;c<COLS-3;c++)
+    if(board[r][c]===p&&board[r+1][c+1]===p&&board[r+2][c+2]===p&&board[r+3][c+3]===p)
+      return[[r,c],[r+1,c+1],[r+2,c+2],[r+3,c+3]];
+  // Diagonal /
+  for(let r=3;r<ROWS;r++) for(let c=0;c<COLS-3;c++)
+    if(board[r][c]===p&&board[r-1][c+1]===p&&board[r-2][c+2]===p&&board[r-3][c+3]===p)
+      return[[r,c],[r-1,c+1],[r-2,c+2],[r-3,c+3]];
+  return null;
+}
+
+// ─── PLAYER MOVE ──────────────────────────────────────────────────────────────
+function playerMove(col){
+  if(gameOver||aiTurn) return;
+  if(board[0][col]!==0){ S.bad(); return; }
+
+  const row=dropRow(col);
+  board[row][col]=PL;
+  const dur=placePiece(row,col,PL);
+  S.drop();
+
+  setLocked(true);
+
+  setTimeout(()=>{
+    const w=checkWin(PL);
+    if(w){ highlightWin(w); S.win(); scores.p++; save(); endGame('win'); return; }
+    if(isFull()){ S.draw(); endGame('draw'); return; }
+    doAIMove();
+  }, dur+50);
+}
+
+// ─── AI MOVE ─────────────────────────────────────────────────────────────────
+function doAIMove(){
+  setLocked(true);
+  setStatus('AI thinking'); setDots(true);
+
+  fetch(SERVER+'/move',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({board,depth})
+  })
+  .then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+  .then(data=>{
+    const col=data.col;
+    if(col==null||col<0||col>=COLS) throw new Error('Bad column from server: '+JSON.stringify(data));
+    const row=dropRow(col);
+    if(row===-1) throw new Error('Column '+col+' is full');
+
+    board[row][col]=AI;
+    const dur=placePiece(row,col,AI);
+    S.ai();
+    if(staOn) updateStats(data);
+
+    setTimeout(()=>{
+      const w=checkWin(AI);
+      if(w){ highlightWin(w); S.lose(); scores.a++; save(); endGame('lose'); return; }
+      if(isFull()){ S.draw(); endGame('draw'); return; }
+      setStatus('Your turn'); setDots(false); setLocked(false);
+    }, dur+50);
+  })
+  .catch(err=>{
+    console.error('AI fetch error:', err);
+    setStatus('⚠ Server error — is server.py running?');
+    setDots(false); setLocked(false);
+  });
+}
+
+// ─── END GAME ────────────────────────────────────────────────────────────────
+function endGame(result){
+  gameOver=true;
+  document.getElementById('boardWrap').classList.add('locked');
+  const cfg={
+    win: {e:'🎉',t:'You win!',     s:'Nicely played',        c:'var(--player)'},
+    lose:{e:'🤖',t:'AI wins.',     s:'Better luck next time', c:'var(--ai)'},
+    draw:{e:'🤝',t:"It's a draw",  s:'Evenly matched',        c:'var(--accent)'}
+  }[result];
+  document.getElementById('resE').textContent=cfg.e;
+  document.getElementById('resT').textContent=cfg.t;
+  document.getElementById('resT').style.color=cfg.c;
+  document.getElementById('resS').textContent=cfg.s;
+  document.getElementById('resOv').classList.add('show');
+  updateScores();
+}
+
+// ─── UI HELPERS ───────────────────────────────────────────────────────────────
+function setLocked(v){
+  aiTurn=v;
+  document.getElementById('boardWrap').classList.toggle('locked',v);
+  highlightCol(-1);
+}
+function setStatus(t){ document.getElementById('sTxt').textContent=t; document.getElementById('sTxt').style.display='inline'; }
+function setDots(on){ document.getElementById('sDots').style.display=on?'inline-flex':'none'; document.getElementById('sTxt').style.display=on?'none':'inline'; }
+function updateScores(){ document.getElementById('sP').textContent=scores.p; document.getElementById('sA').textContent=scores.a; }
+function updateStats(d){
+  document.getElementById('stD').textContent=d.depthReached??'—';
+  document.getElementById('stN').textContent=d.nodes?d.nodes.toLocaleString():'—';
+  document.getElementById('stT').textContent=d.timeMs!=null?d.timeMs+'ms':'—';
+  document.getElementById('sMini').style.display='block';
+  document.getElementById('mD').textContent='d'+(d.depthReached??'-');
+  document.getElementById('mN').textContent=(d.nodes||0).toLocaleString();
+  document.getElementById('mT').textContent=(d.timeMs??0)+'ms';
+}
+function clearStats(){
+  ['stD','stN','stT'].forEach(id=>document.getElementById(id).textContent='—');
+  document.getElementById('sMini').style.display='none';
+}
+
+// ─── BOOT ────────────────────────────────────────────────────────────────────
+loadSettings();
+initBoard();
+</script>
+</body>
+</html>
